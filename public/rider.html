@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Rider Page</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>#map { height: 400px; margin-top: 10px; }</style>
+</head>
+<body>
+<h2>Rider Page</h2>
+
+<div id="map"></div>
+<button id="bookBtn">📌 Book Trip</button>
+
+<p id="status">Trip Status: None</p>
+<p id="pickup">Pickup: -</p>
+<p id="drop">Drop: -</p>
+<p id="driver">Driver Location: -</p>
+
+<script>
+const socket = io();
+
+let map = L.map("map");
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(map);
+
+let pickupMarker, dropMarker, driverMarker;
+let pickupLocation = null, dropLocation = null;
+
+// 🔹 Get current location as default pickup
+if (navigator.geolocation) {
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    pickupLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    pickupMarker = L.marker(pickupLocation).addTo(map).bindPopup("Pickup (Your location)").openPopup();
+    map.setView(pickupLocation, 15);
+
+    const addr = await getAddress(pickupLocation.lat, pickupLocation.lng);
+    document.getElementById("pickup").innerText = `Pickup: ${addr}`;
+  });
+}
+
+// Select drop location on map by clicking
+map.on("click", async (e) => {
+  dropLocation = e.latlng;
+  if (!dropMarker) dropMarker = L.marker(dropLocation).addTo(map).bindPopup("Drop").openPopup();
+  else dropMarker.setLatLng(dropLocation);
+
+  const addr = await getAddress(dropLocation.lat, dropLocation.lng);
+  document.getElementById("drop").innerText = `Drop: ${addr}`;
+});
+
+// Reverse geocoding using Nominatim
+async function getAddress(lat, lng) {
+  const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+  const data = await res.json();
+  return data.display_name;
+}
+
+// Book trip
+document.getElementById("bookBtn").onclick = () => {
+  if (!pickupLocation || !dropLocation) return alert("Pickup or Drop not set!");
+  socket.emit("trip:book", { pickupLocation, dropLocation });
+};
+
+// Update trip and driver location
+socket.on("trip:update", (trip) => {
+  document.getElementById("status").innerText = `Trip Status: ${trip.status}`;
+
+  if (trip.pickupLocation && !pickupMarker) {
+    pickupMarker = L.marker(trip.pickupLocation).addTo(map).bindPopup("Pickup").openPopup();
+  }
+  if (trip.dropLocation && !dropMarker) {
+    dropMarker = L.marker(trip.dropLocation).addTo(map).bindPopup("Drop").openPopup();
+  }
+
+  if (trip.driverLocation) {
+    document.getElementById("driver").innerText =
+      `Driver Location: ${trip.driverLocation.lat.toFixed(4)}, ${trip.driverLocation.lng.toFixed(4)}`;
+    if (!driverMarker) driverMarker = L.marker(trip.driverLocation, { color: "red" }).addTo(map).bindPopup("Driver");
+    else driverMarker.setLatLng(trip.driverLocation);
+  }
+});
+</script>
+</body>
+</html>

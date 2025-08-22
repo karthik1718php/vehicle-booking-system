@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Driver Page</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    #map { height: 400px; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <h2>Driver Page</h2>
+
+  <div id="map"></div>
+  <p id="details">No active trip</p>
+
+  <button id="acceptBtn" style="display:none">Accept Trip</button>
+  <button id="startBtn" style="display:none">Start Trip</button>
+  <button id="completeBtn" style="display:none">Complete Trip</button>
+
+  <script>
+    const socket = io();
+
+    const map = L.map("map").setView([11.0168, 76.9558], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(map);
+
+    let driverMarker, pickupMarker, dropMarker;
+
+    // Track driver's current location
+    if (navigator.geolocation) {
+      navigator.geolocation.watchPosition((pos) => {
+        const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        const driverId ="650100020000000000000002";
+        socket.emit("driver:location", loc,driverId);
+
+        if (!driverMarker) {
+          driverMarker = L.marker(loc).addTo(map).bindPopup("You (Driver)").openPopup();
+        } else {
+          driverMarker.setLatLng(loc);
+        }
+      }, (err) => {
+        console.warn("Geolocation error:", err);
+      }, { enableHighAccuracy: true });
+    } else {
+      alert("Geolocation is not supported by your browser");
+    }
+
+    // Update trip info
+    socket.on("trip:update", (trip) => {
+      let detailsText = `Status:: ${trip.status}`;
+      if (trip.pickupLocation && trip.pickupName) detailsText += `\nPickup: ${trip.pickupName}`;
+      if (trip.dropLocation && trip.dropName) detailsText += `\nDrop: ${trip.dropName}`;
+      document.getElementById("details").innerText = detailsText;
+
+      // Show/hide buttons
+      document.getElementById("acceptBtn").style.display = trip.status === "booked" ? "inline" : "none";
+      document.getElementById("startBtn").style.display = trip.status === "accepted" ? "inline" : "none";
+      document.getElementById("completeBtn").style.display = trip.status === "started" ? "inline" : "none";
+
+      // Show pickup & drop markers
+      if (trip.pickupLocation) {
+        if (!pickupMarker) pickupMarker = L.marker(trip.pickupLocation).addTo(map).bindPopup("Pickup").openPopup();
+        else pickupMarker.setLatLng(trip.pickupLocation);
+      }
+      if (trip.dropLocation) {
+        if (!dropMarker) dropMarker = L.marker(trip.dropLocation).addTo(map).bindPopup("Drop").openPopup();
+        else dropMarker.setLatLng(trip.dropLocation);
+      }
+
+      // Center map on driver
+      if (driverMarker) map.setView(driverMarker.getLatLng(), 15);
+    });
+
+    // Button events
+    document.getElementById("acceptBtn").onclick = () => socket.emit("trip:accept");
+    document.getElementById("startBtn").onclick = () => socket.emit("trip:start");
+    document.getElementById("completeBtn").onclick = () => socket.emit("trip:complete");
+  </script>
+</body>
+</html>
